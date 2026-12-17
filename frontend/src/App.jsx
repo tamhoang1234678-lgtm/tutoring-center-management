@@ -1,122 +1,98 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useState } from 'react';
+import TopNav from './layouts/TopNav';
+import Dashboard from './pages/Dashboard';
+import Login from './pages/Login';
+import Students from './pages/Student';
+import Schedule from './pages/Schedule';
+import Classes from './pages/Classes';
+import Attendance from './pages/Attendance';
+import Assignments from './pages/Assignments';
+import Tuition from './pages/Tuition';
+import Teachers from './pages/Teachers';
+import Reports from './pages/Reports';
+import Settings from './pages/Setting';
+import ParentPortal from './pages/ParentPortal';
 
-function App() {
-  const [count, setCount] = useState(0)
+export default function App() {
+    const [user, setUser] = useState(null);
+    const [activeMenu, setActiveMenu] = useState('dashboard');
 
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
+    const handleLogin = (loggedInUser) => {
+        setUser(loggedInUser);
+        setActiveMenu(loggedInUser.role === 'parent' ? 'parent_portal' : 'dashboard');
+    };
+
+    const handleLogout = () => {
+        setUser(null);
+    };
+
+    if (!user) {
+        return <Login onLogin={handleLogin} />;
+    }
+
+    if (user.role === 'parent') {
+        return (
+            <div className="min-h-screen flex flex-col bg-bg-main text-text-main">
+                <header className="bg-white border-b border-[#DCE8E5] sticky top-0 z-40">
+                    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+                        <span className="font-serif text-xl font-bold text-[#0F4C5C]">TutorOS Parent</span>
+                        <button
+                            onClick={handleLogout}
+                            className="px-4 py-1.5 rounded-xl text-sm font-semibold bg-[#ECF3F1] hover:bg-[#DCE8E5] text-[#0F4C5C] transition cursor-pointer"
+                        >
+                            Đăng xuất
+                        </button>
+                    </div>
+                </header>
+                <main className="flex-1 w-full max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
+                    <ParentPortal user={user} />
+                </main>
+            </div>
+        );
+    }
+
+    const renderPage = () => {
+        switch (activeMenu) {
+            case 'dashboard':
+                return <Dashboard onNavigate={setActiveMenu} />;
+            case 'students':
+                return <Students user={user} />;
+            case 'schedule':
+                return <Schedule user={user} onNavigate={setActiveMenu} />;
+            case 'classes':
+                return <Classes user={user} onNavigate={setActiveMenu} />;
+            case 'attendance':
+                return <Attendance />;
+            case 'assignments':
+                return <Assignments />;
+            case 'tuition':
+                return <Tuition />;
+            case 'teachers':
+                return <Teachers />;
+            case 'reports':
+                return <Reports />;
+            case 'settings':
+                return <Settings user={user} />;
+            default:
+                return (
+                    <div className="bg-surface p-8 rounded-xl border border-surface-soft text-text-muted">
+                        Trang <strong className="text-brand">{activeMenu}</strong> đang được xây dựng...
+                    </div>
+                );
+        }
+    };
+
+    return (
+        <div className="min-h-screen flex flex-col bg-bg-main text-text-main">
+            <TopNav
+                activeMenu={activeMenu}
+                onSelectMenu={setActiveMenu}
+                user={user}
+                onLogout={handleLogout}
+            />
+            <main className="flex-1 w-full max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
+                {renderPage()}
+            </main>
         </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+    );
 }
-
-export default App
