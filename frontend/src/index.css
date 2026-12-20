@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-@theme { --un-backdrop-blur: a;
+@theme {
   --color-bg-main: #ECF3F1;
   --color-surface: #FFFFFF;
   --color-surface-tint: #F4F8F7;

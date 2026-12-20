@@ -1,0 +1,277 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id
+  email        String    @unique
+  passwordHash String
+  name         String
+  role         String    // 'admin' | 'teacher' | 'parent'
+  teacherId    String?   @unique
+  teacher      Teacher?  @relation(fields: [teacherId], references: [id], onDelete: SetNull)
+  children     Student[] @relation("ParentStudents")
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([role])
+}
+
+model Teacher {
+  id             String           @id // GV01, GV02, ...
+  name           String
+  shortName      String
+  role           String
+  subjects       Json
+  phone          String
+  email          String           @unique
+  sessionsDone   Int              @default(0)
+  sessionsTarget Int              @default(16)
+  lateCount      Int              @default(0)
+  leaveCount     Int              @default(0)
+  ratePerSession Int              @default(350000)
+  status         String           @default("pending") // 'teaching' | 'checked_in' | 'pending' | 'off'
+  rating         Float            @default(5.0)
+  todayShift     String?
+  checkinTime    String?
+  user           User?
+  classes        Class[]
+  scheduleSlots  ScheduleSlot[]
+  assignments    Assignment[]
+  feedbacks      Feedback[]
+  checkins       TeacherCheckin[]
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+}
+
+model Class {
+  id                 String              @id // L01, L02, ...
+  name               String
+  subject            String
+  teacherId          String
+  teacher            Teacher             @relation(fields: [teacherId], references: [id], onDelete: Restrict)
+  room               String
+  schedule           String
+  maxStudents        Int                 @default(20)
+  completedSessions  Int                 @default(0)
+  totalSessions      Int                 @default(24)
+  tuitionFee         Int
+  startDate          DateTime
+  status             String              @default("upcoming") // 'active' | 'upcoming' | 'completed'
+  description        String              @default("")
+  students           Student[]
+  scheduleSlots      ScheduleSlot[]
+  attendanceRecords  AttendanceRecord[]
+  assignments        Assignment[]
+  feedbacks          Feedback[]
+  ledgerTransactions LedgerTransaction[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  @@index([teacherId])
+  @@index([status])
+  @@index([subject])
+}
+
+model ScheduleSlot {
+  id        String   @id // SK01, SK02, ...
+  day       String   // 'T2' | 'T3' | 'T4' | 'T5' | 'T6' | 'T7' | 'CN'
+  shift     String   // 'morning' | 'afternoon' | 'evening'
+  time      String
+  room      String
+  status    String   @default("upcoming") // 'ongoing' | 'upcoming' | 'completed'
+  classId   String
+  class     Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
+  teacherId String
+  teacher   Teacher  @relation(fields: [teacherId], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([classId])
+  @@index([teacherId])
+  @@index([day, shift])
+}
+
+model Student {
+  id                       String              @id // HV001, HV002, ...
+  name                     String
+  classId                  String
+  class                    Class               @relation(fields: [classId], references: [id], onDelete: Restrict)
+  parentId                 String?
+  parent                   User?               @relation("ParentStudents", fields: [parentId], references: [id], onDelete: SetNull)
+  dob                      DateTime?
+  phone                    String
+  email                    String?
+  parentName               String
+  parentPhone              String
+  address                  String?
+  completedSessions        Int                 @default(0)
+  totalSessions            Int                 @default(24)
+  feePerCycle              Int
+  tuitionStatus            String              @default("pending") // 'paid' | 'pending' | 'overdue'
+  balance                  Int                 @default(0) // <0: công nợ, >0: ví trả trước, 0: cân bằng
+  status                   String              @default("active") // 'active' | 'withdrawn' | 'reserved'
+  remainingSettled         Boolean             @default(false)
+  settledRemainingSessions Int                 @default(0)
+  joinDate                 DateTime
+  avgScore                 Float               @default(0)
+  attendanceRate           Int                 @default(100)
+  attendanceRecords        AttendanceRecord[]
+  submissions              Submission[]
+  feedbacks                Feedback[]
+  ledgerTransactions       LedgerTransaction[]
+  createdAt                DateTime            @default(now())
+  updatedAt                DateTime            @updatedAt
+
+  @@index([classId])
+  @@index([parentId])
+  @@index([tuitionStatus])
+  @@index([status])
+}
+
+model AttendanceRecord {
+  id            String   @id @default(cuid())
+  classId       String
+  class         Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
+  studentId     String
+  student       Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  sessionDate   DateTime
+  sessionNumber Int?
+  topic         String?
+  status        String   // 'present' | 'late' | 'excused' | 'absent'
+  note          String   @default("")
+  recordedById  String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([classId, studentId, sessionDate])
+  @@index([classId, sessionDate])
+  @@index([studentId, sessionDate])
+}
+
+model Assignment {
+  id          String       @id // BT01, BT02, ...
+  title       String
+  classId     String
+  class       Class        @relation(fields: [classId], references: [id], onDelete: Cascade)
+  teacherId   String
+  teacher     Teacher      @relation(fields: [teacherId], references: [id], onDelete: Restrict)
+  dueDate     DateTime
+  status      String       @default("open") // 'open' | 'grading' | 'closed'
+  description String       @default("")
+  submissions Submission[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([classId])
+  @@index([teacherId])
+  @@index([status])
+}
+
+model Submission {
+  id           String     @id @default(cuid())
+  assignmentId String
+  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  studentId    String
+  student      Student    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  status       String     @default("missing") // 'submitted' | 'graded' | 'missing'
+  score        Float?
+  comment      String     @default("")
+  submittedAt  DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@unique([assignmentId, studentId])
+  @@index([studentId])
+}
+
+model Feedback {
+  id        String   @id // NX01, NX02, ...
+  studentId String
+  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  classId   String
+  class     Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
+  teacherId String
+  teacher   Teacher  @relation(fields: [teacherId], references: [id], onDelete: Restrict)
+  date      DateTime
+  tag       String   // 'Tích cực' | 'Xuất sắc' | 'Cần lưu ý'
+  tagType   String   // 'positive' | 'warning'
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([studentId])
+  @@index([classId])
+  @@index([teacherId])
+}
+
+model LedgerTransaction {
+  id           String   @id // GD01, GD02, ...
+  txDate       DateTime
+  type         String   // 'tuition_payment' | 'cycle_charge' | 'refund' | 'reserve' | 'class_cancel_credit' | 'adjustment' | 'expense' | 'salary'
+  direction    String   // 'in' | 'out' | 'adjustment'
+  category     String
+  title        String
+  amount       Int
+  balanceAfter Int?
+  method       String?
+  note         String   @default("")
+  reason       String?
+  studentId    String?
+  student      Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  classId      String?
+  class        Class?   @relation(fields: [classId], references: [id], onDelete: SetNull)
+  createdById  String?
+  createdAt    DateTime @default(now())
+
+  @@index([txDate])
+  @@index([direction, txDate])
+  @@index([studentId, createdAt])
+  @@index([classId, txDate])
+}
+
+model TeacherCheckin {
+  id          String   @id @default(cuid())
+  teacherId   String
+  teacher     Teacher  @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  checkinDate DateTime
+  checkinTime String
+  shift       String?
+  status      String   @default("checked_in") // 'teaching' | 'checked_in' | 'late' | 'off'
+  note        String   @default("")
+  createdAt   DateTime @default(now())
+
+  @@unique([teacherId, checkinDate])
+  @@index([checkinDate])
+}
+
+model CenterSetting {
+  id                     String   @id @default("default")
+  centerName             String   @default("TutorOS Academy Đà Nẵng")
+  hotline                String   @default("0905 123 456")
+  email                  String   @default("lienhe@tutoros.vn")
+  address                String   @default("123 Nguyễn Văn Linh, Thanh Khê, Đà Nẵng")
+  website                String   @default("https://tutoros.vn")
+  morningStart           String   @default("07:30")
+  morningEnd             String   @default("11:30")
+  afternoonStart         String   @default("13:30")
+  afternoonEnd           String   @default("17:00")
+  eveningStart           String   @default("17:30")
+  eveningEnd             String   @default("21:00")
+  defaultDuration        Int      @default(90)
+  bankName               String   @default("Vietcombank")
+  accountNumber          String   @default("0041000123456")
+  accountHolder          String   @default("TUTOROS ACADEMY")
+  reminderDays           Int      @default(3)
+  autoReceipt            Boolean  @default(true)
+  notifyLowSessions      Boolean  @default(true)
+  notifyOverdueTuition   Boolean  @default(true)
+  notifyAttendanceReport Boolean  @default(false)
+  notifyTeacherCheckin   Boolean  @default(true)
+  updatedAt              DateTime @updatedAt
+}

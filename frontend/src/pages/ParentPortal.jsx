@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     CheckCircle2,
     Clock,
@@ -9,65 +9,85 @@ import {
     Calendar,
     Award,
     Users,
+    Building2,
 } from 'lucide-react';
-
-const formatVND = (val) => `${Math.abs(Number(val || 0)).toLocaleString('vi-VN')}đ`;
-
-const initialChildren = [
-    {
-        id: 'HV001',
-        name: 'Nguyễn Minh Quân',
-        className: 'Toán 12 - Luyện đề',
-        teacherName: 'Thầy Nguyễn Minh',
-        classSession: 'Buổi 12/20',
-        progressPercent: 60,
-        attendanceRate: 92,
-        avgScore: 8.6,
-        feePerCycle: 2400000,
-        balance: -600000,
-        sessionLogs: [
-            { id: 12, date: '16/12/2026', topic: 'Luyện đề THPT Quốc gia số 04', status: 'present', note: 'Tập trung tốt, hoàn thành 45/50 câu.' },
-            { id: 11, date: '13/12/2026', topic: 'Tích phân & ứng dụng diện tích', status: 'present', note: 'Làm tốt phần bài tập về nhà.' },
-            { id: 10, date: '11/12/2026', topic: 'Nguyên hàm nâng cao', status: 'absent', note: 'Nghỉ có phép (ốm).' },
-        ],
-        homeworkLogs: [
-            { id: 'BT01', title: 'Đề thi thử số 04', dueDate: '20/12/2026', status: 'submitted', score: 8.5 },
-            { id: 'BT02', title: 'Bài tập tích phân mức 3', dueDate: '14/12/2026', status: 'graded', score: 9.0 },
-            { id: 'BT03', title: 'Chuyên đề logarit', dueDate: '10/12/2026', status: 'missing', score: null },
-        ],
-    },
-    {
-        id: 'HV008',
-        name: 'Nguyễn Bảo Ngọc',
-        className: 'Tiếng Anh giao tiếp B1',
-        teacherName: 'Cô Trần Lan',
-        classSession: 'Buổi 10/16',
-        progressPercent: 63,
-        attendanceRate: 100,
-        avgScore: 9.1,
-        feePerCycle: 2000000,
-        balance: 400000,
-        sessionLogs: [
-            { id: 10, date: '17/12/2026', topic: 'Listening Part 3 & Speaking chủ đề Du lịch', status: 'present', note: 'Phát âm rõ ràng, tự tin giao tiếp nhóm.' },
-            { id: 9, date: '14/12/2026', topic: 'Ngữ pháp Mệnh đề quan hệ', status: 'present', note: 'Hoàn thành xuất sắc bài kiểm tra ngắn.' },
-        ],
-        homeworkLogs: [
-            { id: 'BT11', title: 'Ghi âm hội thoại Unit 6', dueDate: '19/12/2026', status: 'graded', score: 9.5 },
-            { id: 'BT12', title: 'Từ vựng chủ đề Travel', dueDate: '12/12/2026', status: 'graded', score: 8.8 },
-        ],
-    },
-];
+import { parentApi } from '../services/api';
+import { ErrorBanner, LoadingState } from '../components/ApiState';
+import { formatVND } from '../utils/format';
 
 export default function ParentPortal({ user }) {
-    const [childrenList, setChildrenList] = useState(initialChildren);
-    const [selectedChildId, setSelectedChildId] = useState(initialChildren[0].id);
-    const [payAmount, setPayAmount] = useState(initialChildren[0].feePerCycle);
+    const [childrenList, setChildrenList] = useState([]);
+    const [bankConfig, setBankConfig] = useState(null);
+    const [selectedChildId, setSelectedChildId] = useState('');
+    const [payAmount, setPayAmount] = useState(0);
+    const [loading, setLoading] = useState(true);
+    const [submitting, setSubmitting] = useState(false);
+    const [error, setError] = useState('');
     const [notice, setNotice] = useState('');
+    const noticeTimerRef = useRef(null);
+
+    useEffect(() => {
+        return () => {
+            if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+        };
+    }, []);
+
+    const [reloadTick, setReloadTick] = useState(0);
+
+    const loadChildren = useCallback(() => {
+        setLoading(true);
+        setError('');
+        setReloadTick((n) => n + 1);
+    }, []);
+
+    useEffect(() => {
+        let cancelled = false;
+        parentApi
+            .listChildren()
+            .then((res) => {
+                if (cancelled) return;
+                const list = res?.children || [];
+                setChildrenList(list);
+                if (res?.bankConfig) setBankConfig(res.bankConfig);
+                setError('');
+
+                setSelectedChildId((prev) => {
+                    const chosen =
+                        prev && list.some((c) => c.id === prev)
+                            ? list.find((c) => c.id === prev)
+                            : list[0];
+                    if (chosen) {
+                        setPayAmount(chosen.balance < 0 ? Math.abs(chosen.balance) : chosen.feePerCycle);
+                    }
+                    return chosen?.id || '';
+                });
+            })
+            .catch((err) => {
+                if (!cancelled) setError(err.message || 'Không thể tải thông tin học tập của học viên.');
+            })
+            .finally(() => {
+                if (!cancelled) setLoading(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [reloadTick]);
 
     const activeChild = useMemo(
-        () => childrenList.find((c) => c.id === selectedChildId) || childrenList[0],
+        () => childrenList.find((c) => c.id === selectedChildId) || childrenList[0] || null,
         [childrenList, selectedChildId]
     );
+
+    const presetAmounts = useMemo(() => {
+        if (!activeChild) return [];
+        const raw = [
+            ...(activeChild.balance < 0 ? [Math.abs(activeChild.balance)] : []),
+            1000000,
+            activeChild.feePerCycle,
+            3000000,
+        ];
+        return Array.from(new Set(raw.filter((v) => v > 0)));
+    }, [activeChild]);
 
     const handleSelectChild = (child) => {
         setSelectedChildId(child.id);
@@ -75,31 +95,61 @@ export default function ParentPortal({ user }) {
         setNotice('');
     };
 
-    const projectedBalance = activeChild.balance + (Number(payAmount) || 0);
+    const projectedBalance = (activeChild?.balance || 0) + (Number(payAmount) || 0);
 
-    const handlePayTuition = (e) => {
+    const handlePayTuition = async (e) => {
         e.preventDefault();
+        if (!activeChild) return;
         const amount = Number(payAmount) || 0;
         if (amount <= 0) return;
 
-        const nextBalance = activeChild.balance + amount;
-        setChildrenList((prev) =>
-            prev.map((c) => (c.id === activeChild.id ? { ...c, balance: nextBalance } : c))
-        );
+        setSubmitting(true);
+        setError('');
+        try {
+            const res = await parentApi.payTuition(activeChild.id, {
+                mode: 'topup',
+                amountPaid: amount,
+                method: 'VietQR / Chuyển khoản',
+                note: 'Phụ huynh nộp học phí trực tuyến',
+            });
+            const nextBalance = res.balanceAfter;
+            const detail =
+                nextBalance < 0
+                    ? `Còn nợ: ${formatVND(nextBalance, { abs: true })} (cộng dồn kỳ sau)`
+                    : nextBalance > 0
+                        ? `Ví trả trước: +${formatVND(nextBalance)} (tự trừ kỳ sau)`
+                        : 'Đã tất toán cân bằng 0đ';
 
-        const detail =
-            nextBalance < 0
-                ? `Còn nợ: ${formatVND(nextBalance)} (cộng dồn kỳ sau)`
-                : nextBalance > 0
-                    ? `Ví trả trước: +${formatVND(nextBalance)} (tự trừ kỳ sau)`
-                    : 'Đã tất toán cân bằng 0đ';
-
-        setNotice(`Thanh toán thành công ${formatVND(amount)} cho ${activeChild.name}. ${detail}.`);
-        setTimeout(() => setNotice(''), 4500);
+            setNotice(`Thanh toán thành công ${formatVND(amount)} cho ${activeChild.name}. ${detail}.`);
+            if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+            noticeTimerRef.current = setTimeout(() => setNotice(''), 5000);
+            await loadChildren(true);
+        } catch (err) {
+            setError(err.message || 'Thanh toán thất bại. Vui lòng thử lại.');
+        } finally {
+            setSubmitting(false);
+        }
     };
+
+    if (loading && childrenList.length === 0) {
+        return <LoadingState message="Đang tải cổng thông tin phụ huynh..." />;
+    }
+
+    if (!activeChild) {
+        return (
+            <div className="space-y-4">
+                <ErrorBanner message={error} onRetry={() => loadChildren(false)} />
+                <div className="bg-white rounded-xl border border-[#DCE8E5] p-8 text-center text-sm text-slate-600">
+                    Tài khoản phụ huynh chưa được liên kết với học viên nào.
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div className="space-y-6">
+            <ErrorBanner message={error} onRetry={() => loadChildren(true)} />
+
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2 text-sm font-semibold text-slate-600">
                     <Users size={16} className="text-[#0F4C5C]" />
@@ -130,8 +180,8 @@ export default function ParentPortal({ user }) {
                                                 : 'bg-emerald-50 text-emerald-700'
                                     }`}
                                 >
-                  {child.balance < 0 ? 'Có nợ' : child.balance > 0 ? 'Dư ví' : 'Đủ'}
-                </span>
+                                    {child.balance < 0 ? 'Có nợ' : child.balance > 0 ? 'Dư ví' : 'Đủ'}
+                                </span>
                             </button>
                         );
                     })}
@@ -183,42 +233,54 @@ export default function ParentPortal({ user }) {
                                 Nhật ký buổi học gần đây
                             </h2>
                             <span className="text-xs font-semibold bg-[#ECF3F1] text-[#0F4C5C] px-2.5 py-1 rounded-full tabular-nums">
-                {activeChild.classSession} ({activeChild.progressPercent}%)
-              </span>
+                                {activeChild.classSession} ({activeChild.progressPercent}%)
+                            </span>
                         </div>
 
                         <div className="w-full h-2 bg-[#ECF3F1] rounded-full overflow-hidden">
                             <div
                                 className="h-full bg-[#0F4C5C] rounded-full transition-all"
-                                style={{ width: `${activeChild.progressPercent}%` }}
+                                style={{ width: `${Math.min(activeChild.progressPercent, 100)}%` }}
                             />
                         </div>
 
                         <div className="divide-y divide-[#DCE8E5]">
-                            {activeChild.sessionLogs.map((log) => (
-                                <div
-                                    key={log.id}
-                                    className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-                                >
-                                    <div className="space-y-0.5">
-                                        <p className="text-sm font-semibold text-[#0F172A]">
-                                            Buổi {log.id}: {log.topic}
-                                        </p>
-                                        <p className="text-xs text-slate-500">
-                                            {log.date} • {log.note}
-                                        </p>
+                            {!activeChild.sessionLogs || activeChild.sessionLogs.length === 0 ? (
+                                <p className="py-4 text-sm text-slate-500">Chưa có nhật ký buổi học gần đây.</p>
+                            ) : (
+                                activeChild.sessionLogs.map((log, idx) => (
+                                    <div
+                                        key={`${log.id}-${log.dateIso || idx}`}
+                                        className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                                    >
+                                        <div className="space-y-0.5">
+                                            <p className="text-sm font-semibold text-[#0F172A]">
+                                                Buổi {log.id}: {log.topic}
+                                            </p>
+                                            <p className="text-xs text-slate-500">
+                                                {log.date} {log.note ? `• ${log.note}` : ''}
+                                            </p>
+                                        </div>
+                                        {log.status === 'present' ? (
+                                            <span className="inline-flex items-center gap-1 self-start sm:self-center text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded-full">
+                                                <CheckCircle2 size={12} /> Có mặt
+                                            </span>
+                                        ) : log.status === 'late' ? (
+                                            <span className="inline-flex items-center gap-1 self-start sm:self-center text-xs font-semibold bg-[#FEF3C7] text-amber-800 border border-amber-200 px-2.5 py-1 rounded-full">
+                                                <Clock size={12} /> Đi muộn
+                                            </span>
+                                        ) : log.status === 'excused' ? (
+                                            <span className="inline-flex items-center gap-1 self-start sm:self-center text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200 px-2.5 py-1 rounded-full">
+                                                <Clock size={12} /> Nghỉ có phép
+                                            </span>
+                                        ) : (
+                                            <span className="inline-flex items-center gap-1 self-start sm:self-center text-xs font-semibold bg-red-50 text-red-700 border border-red-200 px-2.5 py-1 rounded-full">
+                                                Vắng không phép
+                                            </span>
+                                        )}
                                     </div>
-                                    {log.status === 'present' ? (
-                                        <span className="inline-flex items-center gap-1 self-start sm:self-center text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded-full">
-                      <CheckCircle2 size={12} /> Có mặt
-                    </span>
-                                    ) : (
-                                        <span className="inline-flex items-center gap-1 self-start sm:self-center text-xs font-semibold bg-[#FEF3C7] text-amber-800 border border-amber-200 px-2.5 py-1 rounded-full">
-                      <Clock size={12} /> Nghỉ có phép
-                    </span>
-                                    )}
-                                </div>
-                            ))}
+                                ))
+                            )}
                         </div>
                     </div>
 
@@ -229,23 +291,31 @@ export default function ParentPortal({ user }) {
                         </h2>
 
                         <div className="divide-y divide-[#DCE8E5] tabular-nums">
-                            {activeChild.homeworkLogs.map((hw) => (
-                                <div key={hw.id} className="py-3 flex items-center justify-between gap-3">
-                                    <div>
-                                        <p className="text-sm font-semibold text-[#0F172A]">{hw.title}</p>
-                                        <p className="text-xs text-slate-500">Hạn nộp: {hw.dueDate}</p>
+                            {!activeChild.homeworkLogs || activeChild.homeworkLogs.length === 0 ? (
+                                <p className="py-4 text-sm text-slate-500">Chưa có bài tập được giao.</p>
+                            ) : (
+                                activeChild.homeworkLogs.map((hw) => (
+                                    <div key={hw.id} className="py-3 flex items-center justify-between gap-3">
+                                        <div>
+                                            <p className="text-sm font-semibold text-[#0F172A]">{hw.title}</p>
+                                            <p className="text-xs text-slate-500">Hạn nộp: {hw.dueDate}</p>
+                                        </div>
+                                        {hw.score !== null && hw.score !== undefined ? (
+                                            <span className="inline-flex items-center gap-1 text-xs font-bold bg-[#ECF3F1] text-[#0F4C5C] px-3 py-1 rounded-full">
+                                                <Award size={13} /> {hw.score} điểm
+                                            </span>
+                                        ) : hw.status === 'submitted' ? (
+                                            <span className="text-xs font-semibold bg-sky-50 text-sky-700 px-3 py-1 rounded-full">
+                                                Đã nộp (chờ chấm)
+                                            </span>
+                                        ) : (
+                                            <span className="text-xs font-semibold bg-red-50 text-red-700 px-3 py-1 rounded-full">
+                                                Chưa nộp
+                                            </span>
+                                        )}
                                     </div>
-                                    {hw.score !== null ? (
-                                        <span className="inline-flex items-center gap-1 text-xs font-bold bg-[#ECF3F1] text-[#0F4C5C] px-3 py-1 rounded-full">
-                      <Award size={13} /> {hw.score} điểm
-                    </span>
-                                    ) : (
-                                        <span className="text-xs font-semibold bg-red-50 text-red-700 px-3 py-1 rounded-full">
-                      Chưa nộp
-                    </span>
-                                    )}
-                                </div>
-                            ))}
+                                ))
+                            )}
                         </div>
                     </div>
                 </div>
@@ -282,12 +352,21 @@ export default function ParentPortal({ user }) {
                         </p>
                         <p className="text-2xl font-bold">
                             {activeChild.balance < 0
-                                ? `Đang nợ ${formatVND(activeChild.balance)}`
+                                ? `Đang nợ ${formatVND(activeChild.balance, { abs: true })}`
                                 : activeChild.balance > 0
                                     ? `Trả trước +${formatVND(activeChild.balance)}`
                                     : 'Đã đóng đủ (0đ)'}
                         </p>
                     </div>
+
+                    {bankConfig && (
+                        <div className="bg-[#F4F8F7] border border-[#DCE8E5] rounded-xl px-3.5 py-2.5 text-xs flex items-center gap-2 text-slate-600">
+                            <Building2 size={14} className="text-[#0F4C5C] shrink-0" />
+                            <span className="truncate">
+                                CK: <strong className="text-[#0F172A]">{bankConfig.bankName}</strong> • {bankConfig.accountNumber} ({bankConfig.accountHolder})
+                            </span>
+                        </div>
+                    )}
 
                     <div>
                         <label className="block text-xs font-semibold text-slate-600 mb-1.5">
@@ -295,38 +374,39 @@ export default function ParentPortal({ user }) {
                         </label>
                         <input
                             type="number"
-                            min={0}
-                            step={50000}
+                            min={1000}
+                            step={1000}
                             required
                             value={payAmount}
                             onChange={(e) => setPayAmount(e.target.value)}
                             className="w-full px-3.5 py-2.5 text-base font-bold text-[#0F4C5C] rounded-xl bg-[#F4F8F7] border border-[#DCE8E5] focus:outline-none focus:ring-2 focus:ring-[#0F4C5C]/25"
                         />
                         <div className="flex flex-wrap gap-1.5 mt-2">
-                            {[
-                                ...(activeChild.balance < 0 ? [Math.abs(activeChild.balance)] : []),
-                                1000000,
-                                activeChild.feePerCycle,
-                                3000000,
-                            ].map((preset) => (
-                                <button
-                                    key={preset}
-                                    type="button"
-                                    onClick={() => setPayAmount(preset)}
-                                    className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[#ECF3F1] hover:bg-[#DCE8E5] text-[#0F4C5C] cursor-pointer"
-                                >
-                                    {activeChild.balance < 0 && preset === Math.abs(activeChild.balance)
-                                        ? 'Trả hết nợ'
-                                        : `${(preset / 1000000).toFixed(1)}tr`}
-                                </button>
-                            ))}
+                            {presetAmounts.map((preset) => {
+                                const isPayDebt =
+                                    activeChild.balance < 0 && preset === Math.abs(activeChild.balance);
+                                return (
+                                    <button
+                                        key={preset}
+                                        type="button"
+                                        onClick={() => setPayAmount(preset)}
+                                        className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[#ECF3F1] hover:bg-[#DCE8E5] text-[#0F4C5C] cursor-pointer"
+                                    >
+                                        {isPayDebt
+                                            ? 'Trả hết nợ'
+                                            : preset >= 1000000
+                                                ? `${(preset / 1000000).toFixed(1)}tr`
+                                                : formatVND(preset)}
+                                    </button>
+                                );
+                            })}
                         </div>
                     </div>
 
                     <div className="bg-[#F4F8F7] rounded-xl p-3.5 flex items-center justify-between text-xs">
-            <span className="flex items-center gap-1 text-slate-600 font-medium">
-              <ArrowRightLeft size={13} /> Dự kiến sau nộp
-            </span>
+                        <span className="flex items-center gap-1 text-slate-600 font-medium">
+                            <ArrowRightLeft size={13} /> Dự kiến sau nộp
+                        </span>
                         <span
                             className={`font-bold text-sm ${
                                 projectedBalance < 0
@@ -336,19 +416,20 @@ export default function ParentPortal({ user }) {
                                         : 'text-[#0F4C5C]'
                             }`}
                         >
-              {projectedBalance < 0
-                  ? `Nợ ${formatVND(projectedBalance)}`
-                  : projectedBalance > 0
-                      ? `Trả trước +${formatVND(projectedBalance)}`
-                      : '0đ'}
-            </span>
+                            {projectedBalance < 0
+                                ? `Nợ ${formatVND(projectedBalance, { abs: true })}`
+                                : projectedBalance > 0
+                                    ? `Trả trước +${formatVND(projectedBalance)}`
+                                    : '0đ'}
+                        </span>
                     </div>
 
                     <button
                         type="submit"
-                        className="w-full py-2.5 rounded-xl bg-[#0F4C5C] hover:bg-[#0B3A46] text-white font-semibold text-sm transition cursor-pointer"
+                        disabled={submitting}
+                        className="w-full py-2.5 rounded-xl bg-[#0F4C5C] hover:bg-[#0B3A46] disabled:opacity-60 text-white font-semibold text-sm transition cursor-pointer"
                     >
-                        Xác nhận thanh toán
+                        {submitting ? 'Đang xử lý...' : 'Xác nhận thanh toán'}
                     </button>
                 </form>
             </div>

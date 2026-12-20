@@ -1,7 +1,7 @@
-import { useState, useRef, useEffect, useMemo } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Search, Bell, LogOut, Menu, X, GraduationCap, ChevronDown, BookOpen, Users } from 'lucide-react';
 import { menuGroups } from '../data/menuConfig';
-import { todayClasses, expiringStudents } from '../data/mockData';
+import { searchApi } from '../services/api';
 
 const ROLE_LABELS = {
     admin: 'Admin',
@@ -14,43 +14,51 @@ export default function TopNav({ activeMenu, onSelectMenu, user, onLogout }) {
     const [accountOpen, setAccountOpen] = useState(false);
     const [searchOpen, setSearchOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
+    const [searchResults, setSearchResults] = useState([]);
+    const [searching, setSearching] = useState(false);
     const accountRef = useRef(null);
     const searchRef = useRef(null);
     const searchInputRef = useRef(null);
 
-    const searchResults = useMemo(() => {
-        const q = searchQuery.trim().toLowerCase();
-        if (!q) return [];
-        const matchedClasses = todayClasses
-            .filter(
-                (c) =>
-                    c.name.toLowerCase().includes(q) ||
-                    c.id.toLowerCase().includes(q) ||
-                    c.teacher.toLowerCase().includes(q),
-            )
-            .map((c) => ({
-                key: `class-${c.id}`,
-                title: c.name,
-                subtitle: `${c.id} • ${c.teacher} • ${c.room}`,
-                targetMenu: 'classes',
-                type: 'class',
-            }));
-        const matchedStudents = expiringStudents
-            .filter(
-                (s) =>
-                    s.name.toLowerCase().includes(q) ||
-                    s.id.toLowerCase().includes(q) ||
-                    s.className.toLowerCase().includes(q),
-            )
-            .map((s) => ({
-                key: `student-${s.id}`,
-                title: s.name,
-                subtitle: `${s.id} • ${s.className}`,
-                targetMenu: 'students',
-                type: 'student',
-            }));
-        return [...matchedClasses, ...matchedStudents];
+    useEffect(() => {
+        const q = searchQuery.trim();
+        if (!q) return;
+
+        const controller = new AbortController();
+        const timer = setTimeout(() => {
+            setSearching(true);
+            searchApi
+                .search(q, controller.signal)
+                .then((res) => {
+                    if (!controller.signal.aborted) {
+                        setSearchResults(res?.results || []);
+                    }
+                })
+                .catch((err) => {
+                    if (err?.name !== 'AbortError' && !controller.signal.aborted) {
+                        setSearchResults([]);
+                    }
+                })
+                .finally(() => {
+                    if (!controller.signal.aborted) {
+                        setSearching(false);
+                    }
+                });
+        }, 250);
+
+        return () => {
+            clearTimeout(timer);
+            controller.abort();
+        };
     }, [searchQuery]);
+
+    const handleSearchInputChange = (value) => {
+        setSearchQuery(value);
+        if (!value.trim()) {
+            setSearchResults([]);
+            setSearching(false);
+        }
+    };
 
     const visibleGroups = menuGroups
         .map((group) => ({
@@ -60,7 +68,7 @@ export default function TopNav({ activeMenu, onSelectMenu, user, onLogout }) {
         .filter((group) => group.items.length > 0);
 
     const initials =
-        user.name
+        (user.name || '')
             .split(' ')
             .filter(Boolean)
             .slice(-2)
@@ -95,8 +103,8 @@ export default function TopNav({ activeMenu, onSelectMenu, user, onLogout }) {
         };
     }, []);
 
-    const handleSelect = (id) => {
-        onSelectMenu(id);
+    const handleSelect = (id, params = null) => {
+        onSelectMenu(id, params);
         setMobileOpen(false);
     };
 
@@ -123,12 +131,12 @@ export default function TopNav({ activeMenu, onSelectMenu, user, onLogout }) {
                             <GraduationCap size={18} />
                         </div>
                         <div className="flex items-baseline gap-2">
-              <span
-                  className="text-[18px] font-bold text-[#0F4C5C] tracking-tight"
-                  style={{ fontFamily: 'var(--font-serif)' }}
-              >
-                TutorOS
-              </span>
+                            <span
+                                className="text-[18px] font-bold text-[#0F4C5C] tracking-tight"
+                                style={{ fontFamily: 'var(--font-serif)' }}
+                            >
+                                TutorOS
+                            </span>
                             <span className="hidden sm:inline-block text-[10.5px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#DCE8E5] text-[#0F4C5C]">
                                 {ROLE_LABELS[user.role] || user.role}
                             </span>
@@ -148,7 +156,7 @@ export default function TopNav({ activeMenu, onSelectMenu, user, onLogout }) {
                             value={searchQuery}
                             onFocus={() => setSearchOpen(true)}
                             onChange={(e) => {
-                                setSearchQuery(e.target.value);
+                                handleSearchInputChange(e.target.value);
                                 setSearchOpen(true);
                             }}
                             placeholder="Tìm học viên, lớp học..."
@@ -156,11 +164,15 @@ export default function TopNav({ activeMenu, onSelectMenu, user, onLogout }) {
                             className="w-full pl-9 pr-12 py-1.5 text-[13px] bg-[#ECF3F1]/60 border border-[#DCE8E5] rounded-lg focus:outline-none focus:bg-white focus:border-[#0F4C5C] text-[#0F172A] placeholder:text-[#64748B] transition"
                         />
                         <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10.5px] font-medium text-[#64748B] bg-white px-1.5 py-0.5 rounded border border-[#DCE8E5]">
-              ⌘K
-            </span>
+                            ⌘K
+                        </span>
                         {searchOpen && searchQuery.trim() !== '' && (
                             <div className="absolute left-0 right-0 mt-2 bg-white rounded-xl border border-[#DCE8E5] shadow-lg py-1.5 z-40 max-h-72 overflow-y-auto">
-                                {searchResults.length === 0 ? (
+                                {searching ? (
+                                    <p className="px-3.5 py-2.5 text-[12.5px] text-[#64748B]">
+                                        Đang tìm kiếm...
+                                    </p>
+                                ) : searchResults.length === 0 ? (
                                     <p className="px-3.5 py-2.5 text-[12.5px] text-[#64748B]">
                                         Không tìm thấy kết quả phù hợp.
                                     </p>
@@ -170,7 +182,7 @@ export default function TopNav({ activeMenu, onSelectMenu, user, onLogout }) {
                                             key={item.key}
                                             type="button"
                                             onClick={() => {
-                                                handleSelect(item.targetMenu);
+                                                handleSelect(item.targetMenu, item.navParams);
                                                 setSearchOpen(false);
                                                 setSearchQuery('');
                                             }}
@@ -308,14 +320,18 @@ export default function TopNav({ activeMenu, onSelectMenu, user, onLogout }) {
                         <input
                             type="text"
                             value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
+                            onChange={(e) => handleSearchInputChange(e.target.value)}
                             placeholder="Tìm học viên, lớp học..."
                             aria-label="Tìm kiếm học viên, lớp học"
                             className="w-full pl-9 pr-3 py-2 text-[13px] bg-[#ECF3F1]/70 border border-[#DCE8E5] rounded-lg focus:outline-none focus:bg-white focus:border-[#0F4C5C] text-[#0F172A] placeholder:text-[#64748B]"
                         />
                         {searchQuery.trim() !== '' && (
                             <div className="mt-2 bg-white rounded-xl border border-[#DCE8E5] divide-y divide-[#DCE8E5]/70">
-                                {searchResults.length === 0 ? (
+                                {searching ? (
+                                    <p className="px-3.5 py-2.5 text-[12.5px] text-[#64748B]">
+                                        Đang tìm kiếm...
+                                    </p>
+                                ) : searchResults.length === 0 ? (
                                     <p className="px-3.5 py-2.5 text-[12.5px] text-[#64748B]">
                                         Không tìm thấy kết quả phù hợp.
                                     </p>
@@ -325,7 +341,7 @@ export default function TopNav({ activeMenu, onSelectMenu, user, onLogout }) {
                                             key={item.key}
                                             type="button"
                                             onClick={() => {
-                                                handleSelect(item.targetMenu);
+                                                handleSelect(item.targetMenu, item.navParams);
                                                 setSearchQuery('');
                                             }}
                                             className="w-full flex items-start gap-2.5 px-3.5 py-2.5 text-left hover:bg-[#ECF3F1]/70 transition cursor-pointer"

@@ -6,3 +6,8 @@ build/
 .idea/
 .vscode/
 .DS_Store
+# SQLite database
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
