@@ -1,4 +1,4 @@
-const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:4000/api').replace(/\/+$/, '');
+const API_BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
 const TOKEN_KEY = 'tutoros_token';
 
 let unauthorizedHandler = null;
@@ -34,7 +34,7 @@ export function setUnauthorizedHandler(handler) {
 
 function buildUrl(path, params) {
     const cleanPath = path.startsWith('/') ? path : `/${path}`;
-    const url = new URL(`${API_BASE}${cleanPath}`);
+    const url = new URL(`${API_BASE}${cleanPath}`, window.location.origin);
     if (params && typeof params === 'object') {
         Object.entries(params).forEach(([key, value]) => {
             if (value !== undefined && value !== null && value !== '') {
@@ -86,19 +86,20 @@ export async function apiRequest(path, { method = 'GET', body, params, signal } 
             if (unauthorizedHandler) unauthorizedHandler();
         }
 
-        const detailMsg = Array.isArray(payload?.details)
-            ? payload.details.map((d) => d.message).filter(Boolean).join('; ')
+        const safePayload = payload && typeof payload === 'object' ? payload : null;
+        const detailMsg = Array.isArray(safePayload?.details)
+            ? safePayload.details.map((d) => d?.message).filter(Boolean).join('; ')
             : '';
         const message =
-            (detailMsg ? `${payload?.message || 'Dữ liệu không hợp lệ'}: ${detailMsg}` : null) ||
-            payload?.message ||
-            payload?.error ||
+            (detailMsg ? `${safePayload?.message || 'Dữ liệu không hợp lệ'}: ${detailMsg}` : null) ||
+            safePayload?.message ||
+            safePayload?.error ||
             `Yêu cầu thất bại (HTTP ${response.status})`;
 
         const error = new Error(message);
         error.status = response.status;
-        error.code = payload?.error;
-        error.details = payload?.details;
+        error.code = safePayload?.error;
+        error.details = safePayload?.details;
         throw error;
     }
 
@@ -208,3 +209,4 @@ export const parentApi = {
             body: data,
         }),
 };
+
